@@ -385,13 +385,13 @@
                     <p class="text-xs theme-text-muted max-w-xs mx-auto">Sila masukkan alamat emel rasmi anda untuk memulakan pendaftaran.</p>
                 </div>
 
-                <!-- Notis Jadual Pembukaan -->
+                <!-- Notis Jadual Pembukaan / Penutupan -->
                 <div id="upcoming-schedule-notice" class="hidden theme-card border border-amber-500/40 rounded-2xl p-4 space-y-2.5 shadow-lg">
                     <div class="flex items-center gap-2 text-amber-600 dark:text-amber-400">
                         <i data-lucide="clock" class="w-4 h-4 flex-shrink-0"></i>
-                        <span class="text-xs font-bold uppercase tracking-wide">Pendaftaran Belum Dibuka</span>
+                        <span id="schedule-notice-title" class="text-xs font-bold uppercase tracking-wide">Tiada Sesi Pendaftaran Aktif</span>
                     </div>
-                    <p class="text-[11px] theme-text-muted leading-relaxed">Pendaftaran kehadiran hanya akan dibuka secara automatik mengikut tarikh dan masa mesyuarat yang ditetapkan:</p>
+                    <p id="schedule-notice-desc" class="text-[11px] theme-text-muted leading-relaxed">Pendaftaran kehadiran hanya dibuka mengikut jadual yang ditetapkan dan ditutup secara automatik selepas 1 hari (24 jam) dari tarikh mesyuarat:</p>
                     <div id="upcoming-meetings-preview" class="space-y-1.5 pt-1"></div>
                 </div>
 
@@ -441,7 +441,7 @@
                         <select id="guest-meeting-select" required class="w-full theme-input border rounded-xl px-4 py-3 text-xs">
                             <option value="" disabled selected>-- Sila Pilih Mesyuarat --</option>
                         </select>
-                        <p id="guest-meeting-hint" class="text-[10px] theme-text-muted hidden">Mesyuarat berlabel [BELUM DIBUKA] hanya boleh dipilih apabila tiba tarikh & masa ditetapkan.</p>
+                        <p id="guest-meeting-hint" class="text-[10px] theme-text-muted hidden">Mesyuarat berlabel [BELUM DIBUKA] hanya dibuka pada masanya, manakala [TAMAT TEMPOH] telah ditutup selepas 1 hari.</p>
                         <div id="meeting-info-box" class="p-3 theme-subcard rounded-xl border text-[11px] theme-text-primary space-y-1 hidden">
                             <p class="flex items-center gap-1.5"><i data-lucide="calendar" class="w-3.5 h-3.5 text-[#457B9D] dark:text-[#A495C6]"></i> <span id="info-box-date">-</span></p>
                             <p class="flex items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-[#457B9D] dark:text-[#A495C6]"></i> <span id="info-box-location">-</span></p>
@@ -687,7 +687,7 @@
                             <i data-lucide="list" class="text-[#457B9D] dark:text-[#A495C6] w-5 h-5"></i>
                             <span>Senarai Mesyuarat Aktif Didaftarkan</span>
                         </h3>
-                        <span class="text-[10px] theme-text-muted">Dibuka automatik ikut tarikh & masa</span>
+                        <span class="text-[10px] theme-text-muted">Ditutup automatik selepas 1 hari (24 jam)</span>
                     </div>
                     <div id="admin-meetings-list" class="space-y-2"></div>
                 </div>
@@ -817,6 +817,7 @@
     <script type="module">
         const GAS_URL = "https://script.google.com/macros/s/AKfycbxu-Hb9i2fBT1DRTyehD8Ph3XE69ySfu0KzOVAYNT_1JC5lcjQb0aW5q30HxrHtKEiehg/exec";
         const SYNC_INTERVAL_MS = 60000;
+        const EXPIRY_DURATION_MS = 24 * 60 * 60 * 1000; // 1 Hari (24 Jam)
 
         window.clientClockOffset = 0;
         window.getSyncedNow = () => Date.now() + (window.clientClockOffset || 0);
@@ -847,7 +848,7 @@
         let canvas, ctx, isDrawing = false, hasSignature = false;
 
         // =========================================================================
-        // PENGHURAIAN TARIKH & MASA (ISO & FORMAT MELAYU) UNTUK KAWALAN PEMBUKAAN
+        // PENGHURAIAN TARIKH & MASA (ISO & FORMAT MELAYU) & STATUS 24 JAM
         // =========================================================================
         const parseMeetingTimestamp = (dtStr) => {
             if (!dtStr) return null;
@@ -904,12 +905,18 @@
             return isNaN(fallback.getTime()) ? null : fallback.getTime();
         };
 
-        const isMeetingOpen = (meeting) => {
-            if (!meeting || !meeting.datetime) return true;
+        // Mengembalikan 'UPCOMING', 'OPEN', atau 'EXPIRED' (selepas 24 jam dari tarikh mesyuarat)
+        const getMeetingStatus = (meeting) => {
+            if (!meeting || !meeting.datetime) return 'OPEN';
             const scheduledTs = parseMeetingTimestamp(meeting.datetime);
-            if (!scheduledTs) return true;
-            return window.getSyncedNow() >= scheduledTs;
+            if (!scheduledTs) return 'OPEN';
+            const now = window.getSyncedNow();
+            if (now < scheduledTs) return 'UPCOMING';
+            if (now > (scheduledTs + EXPIRY_DURATION_MS)) return 'EXPIRED';
+            return 'OPEN';
         };
+
+        const isMeetingOpen = (meeting) => getMeetingStatus(meeting) === 'OPEN';
 
         // =========================================================================
         // FORMAT TARIKH & MASA KALENDAR KE BAHASA MELAYU RASMI
@@ -1245,7 +1252,14 @@
                 const count = allAttendees.filter(a => a.tajukMesyuarat === m.title).length;
                 const encodedTitle = encodeURIComponent(m.title);
                 const formattedDt = formatMalayDateTime(m.datetime);
-                const openStatus = isMeetingOpen(m);
+                const status = getMeetingStatus(m);
+
+                let statusIndicator = `<span class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Dibuka</span>`;
+                if (status === 'UPCOMING') {
+                    statusIndicator = `<span class="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-bold"><i data-lucide="clock" class="w-2.5 h-2.5"></i> Belum Dibuka</span>`;
+                } else if (status === 'EXPIRED') {
+                    statusIndicator = `<span class="inline-flex items-center gap-1 text-[#E63946] dark:text-[#FAD3CE] font-bold"><i data-lucide="lock" class="w-2.5 h-2.5"></i> Tamat (> 1 Hari)</span>`;
+                }
 
                 cardsHtml += `
                 <button type="button" onclick="window.selectMeetingCard('${encodedTitle}')" 
@@ -1259,9 +1273,7 @@
                             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] theme-text-muted">
                                 <span class="flex items-center gap-1"><i data-lucide="calendar" class="w-3 h-3 text-[#457B9D] dark:text-[#A495C6]"></i> ${formattedDt}</span>
                                 <span class="flex items-center gap-1"><i data-lucide="map-pin" class="w-3 h-3 text-[#457B9D] dark:text-[#A495C6]"></i> ${m.location || '-'}</span>
-                                ${openStatus 
-                                    ? `<span class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Dibuka</span>` 
-                                    : `<span class="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-bold"><i data-lucide="clock" class="w-2.5 h-2.5"></i> Belum Dibuka</span>`}
+                                ${statusIndicator}
                             </div>
                         </div>
                     </div>
@@ -1298,23 +1310,33 @@
             let htmlPdfOptions = '<option value="" disabled selected>-- Pilih Mesyuarat Untuk Cetak --</option>';
             let openCount = 0;
             let lockedCount = 0;
-            let upcomingHtml = "";
+            let closedPreviewHtml = "";
 
             activeMeetings.forEach(m => {
                 const formattedDt = formatMalayDateTime(m.datetime);
-                const openStatus = isMeetingOpen(m);
+                const status = getMeetingStatus(m);
 
-                if (openStatus) {
+                if (status === 'OPEN') {
                     openCount++;
                     htmlOptions += `<option value="${m.title}" data-datetime="${formattedDt}" data-location="${m.location}">${m.title} (${formattedDt})</option>`;
-                } else {
+                } else if (status === 'UPCOMING') {
                     lockedCount++;
                     htmlOptions += `<option value="${m.title}" disabled data-datetime="${formattedDt}" data-location="${m.location}">[BELUM DIBUKA] ${m.title} — Dibuka pada ${formattedDt}</option>`;
-                    upcomingHtml += `
+                    closedPreviewHtml += `
                     <div class="p-2.5 rounded-xl theme-subcard border text-[11px] space-y-1">
                         <p class="font-bold theme-text-primary leading-snug">${m.title}</p>
                         <p class="text-[10px] text-amber-600 dark:text-amber-400 font-semibold flex items-center gap-1">
-                            <i data-lucide="calendar-clock" class="w-3 h-3"></i> Dibuka: ${formattedDt}
+                            <i data-lucide="calendar-clock" class="w-3 h-3"></i> Dibuka pada: ${formattedDt}
+                        </p>
+                    </div>`;
+                } else if (status === 'EXPIRED') {
+                    lockedCount++;
+                    htmlOptions += `<option value="${m.title}" disabled data-datetime="${formattedDt}" data-location="${m.location}">[TAMAT TEMPOH] ${m.title} — Ditutup selepas 1 hari</option>`;
+                    closedPreviewHtml += `
+                    <div class="p-2.5 rounded-xl theme-subcard border text-[11px] space-y-1 opacity-80">
+                        <p class="font-bold theme-text-primary leading-snug">${m.title}</p>
+                        <p class="text-[10px] text-[#E63946] dark:text-[#FAD3CE] font-semibold flex items-center gap-1">
+                            <i data-lucide="lock" class="w-3 h-3"></i> Ditutup (Melebihi 1 hari dari ${formattedDt})
                         </p>
                     </div>`;
                 }
@@ -1329,11 +1351,11 @@
             if (upcomingNotice && upcomingPreview) {
                 if (activeMeetings.length > 0 && openCount === 0) {
                     upcomingNotice.classList.remove('hidden');
-                    upcomingPreview.innerHTML = upcomingHtml;
+                    upcomingPreview.innerHTML = closedPreviewHtml;
                     if (submitEmailBtn) {
                         submitEmailBtn.disabled = true;
                         submitEmailBtn.classList.add('opacity-50', 'cursor-not-allowed');
-                        submitEmailBtn.innerHTML = `<i data-lucide="lock" class="w-4 h-4"></i><span>Menunggu Waktu Mesyuarat Dibuka</span>`;
+                        submitEmailBtn.innerHTML = `<i data-lucide="lock" class="w-4 h-4"></i><span>Tiada Sesi Pendaftaran Dibuka</span>`;
                     }
                     if (emailInput) emailInput.disabled = true;
                 } else {
@@ -1378,10 +1400,13 @@
                 let adminHtml = "";
                 activeMeetings.forEach(m => {
                     const formattedDt = formatMalayDateTime(m.datetime);
-                    const openStatus = isMeetingOpen(m);
-                    const statusBadge = openStatus
-                        ? `<span class="inline-flex items-center gap-1 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold px-2 py-0.5 rounded-full"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> DIBUKA</span>`
-                        : `<span class="inline-flex items-center gap-1 bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 text-[10px] font-bold px-2 py-0.5 rounded-full"><i data-lucide="clock" class="w-3 h-3"></i> BELUM DIBUKA</span>`;
+                    const status = getMeetingStatus(m);
+                    let statusBadge = `<span class="inline-flex items-center gap-1 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold px-2 py-0.5 rounded-full"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> DIBUKA</span>`;
+                    if (status === 'UPCOMING') {
+                        statusBadge = `<span class="inline-flex items-center gap-1 bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 text-[10px] font-bold px-2 py-0.5 rounded-full"><i data-lucide="clock" class="w-3 h-3"></i> BELUM DIBUKA</span>`;
+                    } else if (status === 'EXPIRED') {
+                        statusBadge = `<span class="inline-flex items-center gap-1 bg-[#E63946]/15 dark:bg-[#FAD3CE]/15 text-[#E63946] dark:text-[#FAD3CE] border border-[#E63946]/30 dark:border-[#FAD3CE]/30 text-[10px] font-bold px-2 py-0.5 rounded-full"><i data-lucide="lock" class="w-3 h-3"></i> TAMAT TEMPOH (> 1 HARI)</span>`;
+                    }
 
                     adminHtml += `
                     <div class="flex items-center justify-between gap-3 p-3 theme-subcard rounded-xl border text-xs">
@@ -1414,7 +1439,7 @@
                 const clockEl = document.getElementById('live-clock');
                 if (clockEl) clockEl.textContent = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
 
-                const currentHash = activeMeetings.map(m => `${m.id}:${isMeetingOpen(m)}`).join('|');
+                const currentHash = activeMeetings.map(m => `${m.id}:${getMeetingStatus(m)}`).join('|');
                 if (currentHash !== lastOpenStateHash) {
                     lastOpenStateHash = currentHash;
                     populateMeetingDropdowns();
@@ -1548,7 +1573,6 @@
             document.getElementById('delete-confirm-modal').classList.remove('opacity-0', 'pointer-events-none');
         };
 
-        // Fungsi mengunci sesi Admin secara menyeluruh
         const lockAdminSession = () => {
             isAdminAuthenticated = false;
             selectedAttendeeIds.clear();
@@ -1573,7 +1597,6 @@
 
             const activeClasses = "flex-1 lg:flex-initial flex items-center justify-center gap-1.5 px-3 py-2.5 md:px-4 md:py-2 rounded-lg text-xs font-bold btn-accent-primary shadow-sm min-h-[40px]";
 
-            // Setiap kali keluar dari tab Admin, kunci semula sesi Admin secara automatik
             if (tabName !== 'admin') {
                 lockAdminSession();
             }
@@ -1641,7 +1664,6 @@
             return { targetMeeting, targetList };
         };
 
-        // Kunci sesi admin jika pengguna menekan butang Back pelayar atau halaman dipulihkan dari bfcache
         window.addEventListener('pageshow', () => {
             lockAdminSession();
             if (!document.getElementById('section-admin').classList.contains('hidden')) {
@@ -1715,11 +1737,19 @@
                 const box = document.getElementById('meeting-info-box');
                 if (opt && opt.value) {
                     const meetingObj = activeMeetings.find(m => m.title === opt.value);
-                    if (meetingObj && !isMeetingOpen(meetingObj)) {
-                        e.target.value = "";
-                        box.classList.add('hidden');
-                        showToast(`Pendaftaran mesyuarat ini hanya dibuka pada ${formatMalayDateTime(meetingObj.datetime)}.`, "error");
-                        return;
+                    if (meetingObj) {
+                        const status = getMeetingStatus(meetingObj);
+                        if (status === 'UPCOMING') {
+                            e.target.value = "";
+                            box.classList.add('hidden');
+                            showToast(`Pendaftaran mesyuarat ini hanya dibuka pada ${formatMalayDateTime(meetingObj.datetime)}.`, "error");
+                            return;
+                        } else if (status === 'EXPIRED') {
+                            e.target.value = "";
+                            box.classList.add('hidden');
+                            showToast(`Pendaftaran mesyuarat ini telah ditutup (melebihi 1 hari selepas tarikh mesyuarat).`, "error");
+                            return;
+                        }
                     }
                     document.getElementById('info-box-date').textContent = opt.getAttribute('data-datetime');
                     document.getElementById('info-box-location').textContent = opt.getAttribute('data-location');
@@ -1734,7 +1764,7 @@
             document.getElementById('btn-submit-email').addEventListener('click', () => {
                 const hasAnyOpen = activeMeetings.some(m => isMeetingOpen(m));
                 if (activeMeetings.length > 0 && !hasAnyOpen) {
-                    showToast("Tiada mesyuarat yang telah dibuka buat masa ini.", "error");
+                    showToast("Tiada mesyuarat yang sedang dibuka buat masa ini.", "error");
                     return;
                 }
 
@@ -1757,9 +1787,15 @@
 
                 const chosenTitle = document.getElementById('guest-meeting-select').value;
                 const chosenMeeting = activeMeetings.find(m => m.title === chosenTitle);
-                if (chosenMeeting && !isMeetingOpen(chosenMeeting)) {
-                    showToast(`Pendaftaran mesyuarat ini belum dibuka (Dibuka: ${formatMalayDateTime(chosenMeeting.datetime)}).`, "error");
-                    return;
+                if (chosenMeeting) {
+                    const status = getMeetingStatus(chosenMeeting);
+                    if (status === 'UPCOMING') {
+                        showToast(`Pendaftaran mesyuarat ini belum dibuka (Dibuka: ${formatMalayDateTime(chosenMeeting.datetime)}).`, "error");
+                        return;
+                    } else if (status === 'EXPIRED') {
+                        showToast(`Pendaftaran mesyuarat ini telah ditutup (melebihi 1 hari selepas tarikh mesyuarat).`, "error");
+                        return;
+                    }
                 }
                 
                 if (!hasSignature) {
