@@ -17,7 +17,7 @@
     <!-- html2pdf.js untuk penjanaan fail PDF sebenar -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 
-    <!-- Skrip Perlindungan Anti-Inspect & Anti-View Source Berlapis -->
+    <!-- Skrip Perlindungan Anti-Inspect & Anti-View Source Berlapis (Mesra Tablet) -->
     <script>
         (function() {
             'use strict';
@@ -82,6 +82,14 @@
             };
             if (isEmbeddedPreview()) return;
 
+            const isMobileOrTablet = () => {
+                return (
+                    navigator.maxTouchPoints > 0 ||
+                    'ontouchstart' in window ||
+                    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
+                );
+            };
+
             const trapObj = new Image();
             Object.defineProperty(trapObj, 'id', {
                 get: function() {
@@ -90,18 +98,20 @@
             });
 
             const checkWindowBounds = () => {
+                if (isMobileOrTablet()) return;
                 const widthDiff = window.outerWidth - window.innerWidth;
                 const heightDiff = window.outerHeight - window.innerHeight;
-                if ((widthDiff > 160 || heightDiff > 160) && window.innerWidth > 0) {
+                if ((widthDiff > 220 || heightDiff > 220) && window.innerWidth > 0) {
                     triggerSecurityLock('Panel DevTools dikesan pada tetingkap pelayar.');
                 }
             };
 
             const checkDebuggerTiming = () => {
+                if (isMobileOrTablet()) return;
                 const t0 = performance.now();
                 (function() { return false; })['constructor']('debugger')['call']();
                 const t1 = performance.now();
-                if (t1 - t0 > 80) {
+                if (t1 - t0 > 120) {
                     triggerSecurityLock('Sesi nyahpepijat (debugger) dikesan.');
                 }
             };
@@ -116,7 +126,7 @@
                     console.log(trapObj);
                     console.clear();
                 } catch (e) {}
-            }, 400);
+            }, 500);
         })();
     </script>
 
@@ -817,7 +827,7 @@
     <script type="module">
         const GAS_URL = "https://script.google.com/macros/s/AKfycbxu-Hb9i2fBT1DRTyehD8Ph3XE69ySfu0KzOVAYNT_1JC5lcjQb0aW5q30HxrHtKEiehg/exec";
         const SYNC_INTERVAL_MS = 60000;
-        const EXPIRY_DURATION_MS = 24 * 60 * 60 * 1000; // 1 Hari (24 Jam)
+        const EXPIRY_DURATION_MS = 24 * 60 * 60 * 1000;
 
         window.clientClockOffset = 0;
         window.getSyncedNow = () => Date.now() + (window.clientClockOffset || 0);
@@ -847,9 +857,6 @@
 
         let canvas, ctx, isDrawing = false, hasSignature = false;
 
-        // =========================================================================
-        // PENGHURAIAN TARIKH & MASA (ISO & FORMAT MELAYU) & STATUS 24 JAM
-        // =========================================================================
         const parseMeetingTimestamp = (dtStr) => {
             if (!dtStr) return null;
             const cleanStr = String(dtStr).trim();
@@ -905,7 +912,6 @@
             return isNaN(fallback.getTime()) ? null : fallback.getTime();
         };
 
-        // Mengembalikan 'UPCOMING', 'OPEN', atau 'EXPIRED' (selepas 24 jam dari tarikh mesyuarat)
         const getMeetingStatus = (meeting) => {
             if (!meeting || !meeting.datetime) return 'OPEN';
             const scheduledTs = parseMeetingTimestamp(meeting.datetime);
@@ -918,9 +924,6 @@
 
         const isMeetingOpen = (meeting) => getMeetingStatus(meeting) === 'OPEN';
 
-        // =========================================================================
-        // FORMAT TARIKH & MASA KALENDAR KE BAHASA MELAYU RASMI
-        // =========================================================================
         const formatMalayDateTime = (isoVal) => {
             if (!isoVal) return '-';
             const dt = new Date(isoVal);
@@ -945,9 +948,6 @@
             return `${hari} ${bulan} ${tahun} (${namaHari}), ${jam12}:${minit} ${tempoh}`;
         };
 
-        // =========================================================================
-        // PENGESAN & PENYELARASAN AUTOMATIK TANDATANGAN
-        // =========================================================================
         const normalizedSigCache = new Map();
 
         window.fixSignatureVisibility = (imgEl) => {
@@ -1032,9 +1032,6 @@
             });
         };
 
-        // =========================================================================
-        // PENGURUSAN TEMA CERAH / GELAP
-        // =========================================================================
         const applyTheme = (theme) => {
             currentTheme = theme;
             localStorage.setItem('ui_theme', theme);
